@@ -123,7 +123,6 @@ class _RelatedSeriesSheetState extends ConsumerState<RelatedSeriesSheet> {
     return AppBottomSheet(
       title: '相关',
       subtitle: widget.query.isEmpty ? null : '「${widget.query}」的相关短剧',
-      heightFactor: 0.72,
       child: FutureBuilder<List<VideoSeries>>(
         future: _future,
         builder: (context, snapshot) {

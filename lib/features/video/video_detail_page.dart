@@ -127,6 +127,7 @@ class VideoDetailPage extends ConsumerWidget {
         ? '播放'
         : '继续观看 · 第 ${resumeIndex + 1} 集';
     return DetailActionBar(
+      avoidBottomInset: !embed,
       primarySemanticLabel: primarySemanticLabel,
       primaryIcon: Icons.play_arrow_rounded,
       onPrimary: canPlay
@@ -178,6 +179,11 @@ class VideoDetailPage extends ConsumerWidget {
         '${_formatCount(detail.playCount)} 次播放',
     ].join(' · ');
     final ready = detail != null && episodes != null;
+    // 末尾留白要和底栏同高：弹层里底栏不垫安全区，这里也不垫，避免多出一截。
+    final actionBarHeight = DetailActionBar.totalHeight(
+      context,
+      avoidBottomInset: !embed,
+    );
 
     return CustomScrollView(
       slivers: [
@@ -269,9 +275,7 @@ class VideoDetailPage extends ConsumerWidget {
         // 悬浮操作栏盖在正文上方（extendBody）：末尾留出它的高度，最后一行
         // 滚到底时才停在按钮上面，而不是永远被三颗圆挡住。
         if (detail != null || preview != null)
-          SliverToBoxAdapter(
-            child: SizedBox(height: DetailActionBar.totalHeight(context) + 8),
-          ),
+          SliverToBoxAdapter(child: SizedBox(height: actionBarHeight + 8)),
       ],
     );
   }

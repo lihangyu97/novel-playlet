@@ -100,6 +100,42 @@ class _ThemeColorPickerSheetState extends State<ThemeColorPickerSheet> {
     });
   }
 
+  /// 底部「取消 / 确定」：固定在滚动内容之外，底部不叠安全区，留 16 呼吸。
+  Widget _buildActions(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+      child: Row(
+        children: [
+          Expanded(
+            child: OutlinedButton(
+              onPressed: () => Navigator.of(context).pop(),
+              // 与「确定」用同一套小圆角：M3 默认 OutlinedButton 是
+              // StadiumBorder，和 FilledButton 的 12 圆角并排会一大一小。
+              style: OutlinedButton.styleFrom(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              child: const Text('取消'),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: FilledButton(
+              onPressed: () => Navigator.of(context).pop(_color),
+              style: FilledButton.styleFrom(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              child: const Text('确定'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -107,9 +143,11 @@ class _ThemeColorPickerSheetState extends State<ThemeColorPickerSheet> {
     return AppBottomSheet(
       title: widget.title,
       closeTooltip: '关闭取色',
-      // 小屏/大字号时内容可能超出可用高度：包一层滚动，别把按钮挤出屏幕。
+      // 「取消 / 确定」固定在滚动内容之外：弹层统一 0.6 屏高，调色区 + 预览
+      // 会比一屏高，按钮不能跟着滚出去。
+      footer: _buildActions(context),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -155,36 +193,6 @@ class _ThemeColorPickerSheetState extends State<ThemeColorPickerSheet> {
                   seed: _previewColor,
                   brightness: theme.brightness,
                 ),
-            const SizedBox(height: 20),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    // 与「确定」用同一套小圆角：M3 默认 OutlinedButton 是
-                    // StadiumBorder，和 FilledButton 的 12 圆角并排会一大一小。
-                    style: OutlinedButton.styleFrom(
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    child: const Text('取消'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: FilledButton(
-                    onPressed: () => Navigator.of(context).pop(_color),
-                    style: FilledButton.styleFrom(
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    child: const Text('确定'),
-                  ),
-                ),
-              ],
-            ),
           ],
         ),
       ),

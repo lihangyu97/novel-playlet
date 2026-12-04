@@ -120,10 +120,10 @@ void main() {
       findsNothing,
       reason: '详情弹层里不再重复目录',
     );
-    // 高度与目录弹层一致：0.72 屏高。
+    // 高度与其它弹层一致：全站统一的 0.6 屏高。
     expect(
       tester.getSize(find.byType(AppBottomSheet)).height,
-      closeTo(844 * 0.72, 1),
+      closeTo(844 * appSheetHeightFactor, 1),
     );
 
     final actionBar = find.byType(DetailActionBar);

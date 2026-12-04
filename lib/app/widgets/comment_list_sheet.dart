@@ -332,7 +332,6 @@ class _CommentListSheetState extends ConsumerState<CommentListSheet> {
           return AppBottomSheet(
             title: _feed.title,
             subtitle: '$_totalCount 条评论',
-            heightFactor: 0.8,
             backgroundColor: background,
             foregroundColor: foreground,
             closeTooltip: _feed.closeTooltip,
