@@ -108,6 +108,10 @@ class _DetailPageState extends ConsumerState<DetailPage> {
     final canOpenReader =
         resumeChapterId != null || firstChapter != null || preview != null;
 
+    final actionBarHeight = DetailActionBar.totalHeight(
+      context,
+      avoidBottomInset: !widget.embed,
+    );
     final slivers = <Widget>[
       // 背景只跟封面走、固定高度：接口回来内容变高也不会牵动它。
       SliverToBoxAdapter(
@@ -192,9 +196,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
       // 悬浮操作栏盖在正文上方（extendBody）：末尾留出它的高度，最后一行
       // 滚到底时才停在按钮上面，而不是永远被三颗圆挡住。
       if (bundle != null || preview != null)
-        SliverToBoxAdapter(
-          child: SizedBox(height: DetailActionBar.totalHeight(context) + 8),
-        ),
+        SliverToBoxAdapter(child: SizedBox(height: actionBarHeight + 8)),
     ];
 
     final scheme = Theme.of(context).colorScheme;
@@ -267,6 +269,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
       ),
       bottomNavigationBar: (bundle != null || preview != null)
           ? DetailActionBar(
+              avoidBottomInset: !widget.embed,
               primarySemanticLabel: primarySemanticLabel,
               primaryIcon: Icons.menu_book_rounded,
               onPrimary: canOpenReader

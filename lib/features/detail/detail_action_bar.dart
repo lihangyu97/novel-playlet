@@ -22,6 +22,7 @@ class DetailActionBar extends StatelessWidget {
     required this.onShelf,
     this.offlineButton,
     this.showPrimary = true,
+    this.avoidBottomInset = true,
   });
 
   /// 主操作读屏文案（「开始阅读」「继续阅读 · 第3章」「播放」…）。
@@ -42,6 +43,12 @@ class DetailActionBar extends StatelessWidget {
 
   /// 是否显示右侧主操作（播放 / 阅读）。查看详情弹层里只保留收藏 + 缓存。
   final bool showPrimary;
+
+  /// 是否给系统底部安全区（Home 指示条）留白。
+  ///
+  /// 整页详情 / 播放页为 true；以底部弹层打开时传 false——弹层统一贴屏幕底，
+  /// 这里再垫一段就成了「弹层底部多出一条空白」。
+  final bool avoidBottomInset;
 
   /// 中间「缓存」入口（`OfflineDownloadButton`）；目录未就绪时为 null。
   ///
@@ -64,8 +71,13 @@ class DetailActionBar extends StatelessWidget {
   /// 悬浮操作栏占用的总高度（圆 + 上下留白 + 底部安全区）。
   ///
   /// 正文从按钮下面穿过，页面末尾要按这个高度留白。
-  static double totalHeight(BuildContext context) {
-    final bottomSafe = MediaQuery.viewPaddingOf(context).bottom;
+  static double totalHeight(
+    BuildContext context, {
+    bool avoidBottomInset = true,
+  }) {
+    final bottomSafe = avoidBottomInset
+        ? MediaQuery.viewPaddingOf(context).bottom
+        : 0.0;
     const chrome = _paddingTop + _paddingBottom + DetailCircleButton.diameter;
     return chrome + bottomSafe;
   }
@@ -74,12 +86,15 @@ class DetailActionBar extends StatelessWidget {
   Widget build(BuildContext context) {
     // 不包 Material / 不做底色：底栏是透明的，三颗圆才是唯一的「实体」。
     // 空白处不拦截手势，正文从按钮之间/下方划过时也能正常滚动。
+    final bottomSafe = avoidBottomInset
+        ? MediaQuery.viewPaddingOf(context).bottom
+        : 0.0;
     return Padding(
       padding: EdgeInsets.only(
         left: _horizontalGutter,
         right: _horizontalGutter,
         top: _paddingTop,
-        bottom: _paddingBottom + MediaQuery.viewPaddingOf(context).bottom,
+        bottom: _paddingBottom + bottomSafe,
       ),
       child: Row(
         // 靠右对齐：圆组贴着右边留白，左侧空出来给正文。
