@@ -2,6 +2,18 @@ import 'package:flutter/material.dart';
 
 import '../../../app/theme/app_theme.dart';
 
+/// 播放页底栏文字的统一样式：以左侧「第 N 集 / 详情 / 评论」为准。
+///
+/// 字号、字重和颜色只在这里写一份，倍速、时间、全屏系统状态等都复用，
+/// 不再各自手写 12pt/14pt 或不同字重。
+TextStyle playerBarTextStyle(BuildContext context, {bool muted = false}) {
+  return TextStyle(
+    fontSize: 13,
+    fontWeight: context.appWeight(FontWeight.w500),
+    color: muted ? Colors.white70 : Colors.white,
+  );
+}
+
 /// 播放器控制条上的纯文字选项（选集 / 详情 / 评论 / 相关 / 清晰度 / 倍速）。
 ///
 /// 底栏除了播放/暂停，统一用「和第 N 集一样」的文案样式：13pt、w500、白色，
@@ -34,11 +46,7 @@ class PlayerBarText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final message = tooltip ?? label;
-    final style = TextStyle(
-      fontSize: 13,
-      fontWeight: context.appWeight(FontWeight.w500),
-      color: muted ? Colors.white70 : Colors.white,
-    );
+    final style = playerBarTextStyle(context, muted: muted);
     final text = Text(
       label,
       maxLines: 1,

@@ -159,7 +159,7 @@ void main() {
     expect(screenAwakeCalls.last, isFalse, reason: '离开播放页释放');
   });
 
-  testWidgets('状态栏：播放页自己声明白色图标，控制条隐藏后底衬仍在', (tester) async {
+  testWidgets('状态栏：播放页自己声明白色图标，顶部控制条隐藏后底衬仍在', (tester) async {
     final store = _FakeSeriesStore(cachedFile: File('/tmp/episode.mp4'));
     final factory = _FakeFactory();
     await _pumpPlayer(tester, store: store, factory: factory);
@@ -178,15 +178,23 @@ void main() {
       reason: '竖屏播放要给状态栏垫一层常驻底衬',
     );
 
-    // 控制条自动隐藏后底衬不能跟着淡出，否则白图标叠在亮画面上读不清。
+    // 顶部控制条自动隐藏后底衬不能跟着淡出，否则白图标叠在亮画面上读不清；
+    // 竖屏底部控件按新规则保持常驻。
     final controller = factory.created.single;
     controller.value = controller.value.copyWith(isPlaying: true);
     await tester.pump(const Duration(milliseconds: 3700));
     await tester.pump();
-    final opacities = tester
-        .widgetList<AnimatedOpacity>(find.byType(AnimatedOpacity))
-        .toList();
-    expect(opacities.every((widget) => widget.opacity == 0), isTrue);
+    expect(
+      _chromeOpacity(tester, find.byKey(const ValueKey('video-top-controls'))),
+      0,
+    );
+    expect(
+      _chromeOpacity(
+        tester,
+        find.byKey(const ValueKey('video-bottom-controls')),
+      ),
+      1,
+    );
     expect(
       find.byKey(const ValueKey('video-status-bar-scrim')),
       findsOneWidget,
@@ -294,7 +302,7 @@ void main() {
     await _disposePlayer(tester);
   });
 
-  testWidgets('进度条两侧显示时间；缓存档位清晰度只展示不可切换', (tester) async {
+  testWidgets('时间在进度条上方靠右（mm:ss/mm:ss），淡化且字体统一；清晰度只读', (tester) async {
     final store = _FakeSeriesStore(
       cachedFile: File('/tmp/episode.mp4'),
       manifest: OfflineSeries(
@@ -321,17 +329,99 @@ void main() {
     await _pumpPlayer(tester, store: store, factory: factory, api: _FakeApi());
     await tester.pump(const Duration(milliseconds: 100));
 
-    // 当前时间在左、总时长在右（假 controller 固定 120s）。
-    expect(find.text('00:00'), findsOneWidget);
-    expect(find.text('02:00'), findsOneWidget);
-    expect(
-      tester.getCenter(find.text('00:00')).dx,
-      lessThan(tester.getCenter(find.text('02:00')).dx),
+    // 当前时间 / 总时长合并成一个 mm:ss/mm:ss，放在进度条上方靠右
+    // （假 controller 固定 120s）。
+    final time = find.byKey(const ValueKey('video-playback-time'));
+    final playPauseIcon = find.byWidgetPredicate(
+      (widget) =>
+          widget is Icon &&
+          (widget.icon == Icons.play_arrow_rounded ||
+              widget.icon == Icons.pause_rounded),
     );
+    expect(playPauseIcon, findsOneWidget);
+    expect(find.text('00:00/02:00'), findsOneWidget);
+    final timeRect = tester.getRect(time);
+    final sliderRect = tester.getRect(find.byType(Slider));
+    expect(timeRect.right, closeTo(800 - 12, 0.01));
+    expect(
+      timeRect.bottom,
+      closeTo(sliderRect.center.dy - 8, 0.01),
+      reason: '时间在进度条上方，间距 8pt',
+    );
+    expect(
+      timeRect.center.dy,
+      lessThan(tester.getCenter(playPauseIcon).dy),
+      reason: '不再占据播放键右侧的按钮行位置',
+    );
+
+    // 时间沿用底栏左侧的字号与字重，只把颜色调成半透明，不再抢画面。
+    final leftLabel = tester.widget<Text>(find.text('第 1 集'));
+    final timeText = tester.widget<Text>(time);
+    expect(timeText.style!.fontSize, leftLabel.style!.fontSize);
+    expect(timeText.style!.fontWeight, leftLabel.style!.fontWeight);
+    expect(timeText.style!.color, Colors.white70);
 
     // 缓存档位能拿到：展示 720P，且 chip 没有点击行为。
     expect(find.text('720P'), findsOneWidget);
     expect(find.byTooltip('当前清晰度（暂不支持切换）'), findsOneWidget);
+
+    await _disposePlayer(tester);
+  });
+
+  testWidgets('竖屏视频：进度条贴画面底边，操作行固定靠底', (tester) async {
+    tester.view.physicalSize = const Size(402, 874);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 62, bottom: 34);
+    tester.view.viewPadding = const FakeViewPadding(top: 62, bottom: 34);
+    addTearDown(tester.view.reset);
+    final store = _FakeSeriesStore(cachedFile: File('/tmp/episode.mp4'));
+    final factory = _FakeFactory(size: const Size(720, 1280));
+    await _pumpPlayer(tester, store: store, factory: factory);
+
+    final videoRect = tester.getRect(find.byType(VideoPlayer));
+    final slider = find.byType(Slider);
+    expect(videoRect.top, 62);
+    expect(tester.getRect(slider).center.dy, closeTo(videoRect.bottom, 0.01));
+    expect(
+      tester
+          .getRect(find.byKey(const ValueKey('video-bottom-controls')))
+          .bottom,
+      closeTo(874 - 24, 0.01),
+      reason: '操作行固定在屏幕底部，上下留白与竖屏视频的落点一致',
+    );
+
+    final sliderTheme = SliderTheme.of(tester.element(slider));
+    expect(sliderTheme.inactiveTrackColor, Colors.transparent);
+    expect(sliderTheme.thumbColor, sliderTheme.activeTrackColor);
+    expect(sliderTheme.overlayColor, Colors.transparent);
+
+    await _disposePlayer(tester);
+  });
+
+  testWidgets('竖屏播横屏视频：底部操作行也固定在同样的靠底位置', (tester) async {
+    tester.view.physicalSize = const Size(402, 874);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 62, bottom: 34);
+    tester.view.viewPadding = const FakeViewPadding(top: 62, bottom: 34);
+    addTearDown(tester.view.reset);
+    final store = _FakeSeriesStore(cachedFile: File('/tmp/episode.mp4'));
+    final factory = _FakeFactory();
+    await _pumpPlayer(tester, store: store, factory: factory);
+
+    final bottom = find.byKey(const ValueKey('video-bottom-controls'));
+    expect(tester.getRect(bottom).bottom, closeTo(874 - 24, 0.01));
+    expect(find.byKey(const ValueKey('video-playback-time')), findsOneWidget);
+
+    // 竖屏播横屏视频时底部也常驻；顶部仍按原逻辑自动隐藏。
+    final controller = factory.created.single;
+    controller.value = controller.value.copyWith(isPlaying: true);
+    await tester.pump(const Duration(milliseconds: 3700));
+    await tester.pump();
+    expect(_chromeOpacity(tester, bottom), 1);
+    expect(
+      _chromeOpacity(tester, find.byKey(const ValueKey('video-top-controls'))),
+      0,
+    );
 
     await _disposePlayer(tester);
   });
@@ -613,7 +703,7 @@ void main() {
     await _disposePlayer(tester);
   });
 
-  testWidgets('播完自动续播：整页滑到下一集、倍速继承、控制条不弹出', (tester) async {
+  testWidgets('播完自动续播：整页滑到下一集、倍速继承、顶部控制条不弹出', (tester) async {
     final store = _FakeSeriesStore(cachedFile: File('/tmp/episode.mp4'));
     final factory = _FakeFactory();
     final container = await _pumpPlayer(tester, store: store, factory: factory);
@@ -643,21 +733,24 @@ void main() {
     await tester.pump();
     expect(first.disposeCount, 1, reason: '新集出画面后释放旧 controller');
 
-    // 自动续播不弹控制条：两处 chrome 都是隐藏态。
-    final opacities = tester
-        .widgetList<AnimatedOpacity>(find.byType(AnimatedOpacity))
-        .toList();
-    expect(opacities, isNotEmpty);
+    // 自动续播不弹顶部控制条；竖屏底部控件按新规则常驻。
     expect(
-      opacities.every((widget) => widget.opacity == 0),
-      isTrue,
-      reason: '自动切集不应该把控制条弹出来',
+      _chromeOpacity(tester, find.byKey(const ValueKey('video-top-controls'))),
+      0,
+      reason: '自动切集不应该把顶部控制条弹出来',
+    );
+    expect(
+      _chromeOpacity(
+        tester,
+        find.byKey(const ValueKey('video-bottom-controls')),
+      ),
+      1,
     );
 
     await _disposePlayer(tester);
   });
 
-  testWidgets('播放中 3.5s 后控制条自动隐藏，点屏幕重新唤出', (tester) async {
+  testWidgets('播放中 3.5s 后竖屏底部控件常驻、顶部隐藏，点画面重新唤出顶部', (tester) async {
     final store = _FakeSeriesStore(cachedFile: File('/tmp/episode.mp4'));
     final factory = _FakeFactory();
     await _pumpPlayer(tester, store: store, factory: factory);
@@ -667,38 +760,40 @@ void main() {
     // 自动隐藏计时到期。
     await tester.pump(const Duration(milliseconds: 3700));
     await tester.pump();
-    var opacities = tester
-        .widgetList<AnimatedOpacity>(find.byType(AnimatedOpacity))
-        .toList();
-    expect(opacities.every((widget) => widget.opacity == 0), isTrue);
+    final top = find.byKey(const ValueKey('video-top-controls'));
+    final bottom = find.byKey(const ValueKey('video-bottom-controls'));
+    expect(_chromeOpacity(tester, top), 0);
+    expect(_chromeOpacity(tester, bottom), 1);
 
-    // 点画面重新唤出控制条。
+    // 点画面重新唤出顶部控制条；底部一直保持可见。
     await tester.tapAt(const Offset(200, 300));
     await tester.pump();
-    opacities = tester
-        .widgetList<AnimatedOpacity>(find.byType(AnimatedOpacity))
-        .toList();
-    expect(opacities.every((widget) => widget.opacity == 1), isTrue);
+    expect(_chromeOpacity(tester, top), 1);
+    expect(_chromeOpacity(tester, bottom), 1);
 
     await _disposePlayer(tester);
   });
 
-  testWidgets('横屏视频：视频下方显示「全屏观看」，控制条不再有全屏按钮', (tester) async {
+  testWidgets('横屏视频：画面与「全屏观看」整体居中，控制条不再有全屏按钮', (tester) async {
     final store = _FakeSeriesStore(cachedFile: File('/tmp/episode.mp4'));
     final factory = _FakeFactory();
     await _pumpPlayer(tester, store: store, factory: factory);
 
-    // 16:9 视频在 800x600 测试窗口里画面高 450、居中（顶部 75），提示贴画面
-    // 下边缘 8px，所以文字应在画面底边（525）之下、屏幕底边之上。
-    const videoHeight = 800 / (1280 / 720);
-    const videoTop = (600 - videoHeight) / 2;
-    final hintRect = tester.getRect(find.text('全屏观看'));
-    expect(
-      hintRect.top,
-      greaterThan(videoTop + videoHeight),
-      reason: '提示应贴在真实视频画面下方',
+    // 16:9 视频在 800x600 测试窗口里画面宽 800 / 高 450。竖屏播放时把
+    // 画面和下方 8px 的「全屏观看」胶囊视为一组，组中心对齐 viewport 中心。
+    final videoRect = tester.getRect(find.byType(VideoPlayer));
+    final hintRect = tester.getRect(
+      find.byKey(const ValueKey('video-fullscreen-hint')),
     );
-    expect(hintRect.top, lessThan(600));
+    expect(videoRect.width, 800);
+    expect(videoRect.height, 450);
+    expect(hintRect.top, closeTo(videoRect.bottom + 8, 0.01));
+    expect(
+      (videoRect.top + hintRect.bottom) / 2,
+      closeTo(600 / 2, 0.01),
+      reason: '画面和全屏入口应作为一组整体垂直居中',
+    );
+    expect(find.text('全屏观看'), findsOneWidget);
 
     // 底部控制条里不再有全屏图标：旧入口的 tooltip 与图标都不应存在。
     expect(find.byTooltip('全屏'), findsNothing);
@@ -713,6 +808,35 @@ void main() {
       greaterThan(400),
       reason: '倍速入口应在控制区右下角',
     );
+
+    await _disposePlayer(tester);
+  });
+
+  testWidgets('横屏全屏：画面仍单独居中，不套用竖屏分组布局', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final store = _FakeSeriesStore(cachedFile: File('/tmp/episode.mp4'));
+    final factory = _FakeFactory();
+    await _pumpPlayer(tester, store: store, factory: factory);
+
+    final before = tester.getRect(find.byType(VideoPlayer));
+    expect(
+      before.top,
+      lessThan((844 - before.height) / 2),
+      reason: '竖屏播放时横屏视频要和全屏入口成组居中，因此比单纯居中靠上',
+    );
+
+    await tester.tap(find.text('全屏观看'));
+    await tester.pumpAndSettle();
+
+    final after = tester.getRect(find.byType(VideoPlayer));
+    expect(
+      after.top,
+      closeTo((844 - after.height) / 2, 0.01),
+      reason: '进入横屏全屏后仍按原来的单画面水平/垂直居中',
+    );
+    expect(find.text('全屏观看'), findsNothing);
 
     await _disposePlayer(tester);
   });
@@ -819,10 +943,57 @@ void main() {
       lessThan(tester.getCenter(speed).dx),
       reason: '时间/电量/网络应该在倍速左边',
     );
+    final leftLabel = tester.widget<Text>(find.text('第 1 集'));
+    final statusText = tester.widget<Text>(
+      find.descendant(of: cluster, matching: find.text('86%')),
+    );
+    expect(statusText.style!.fontSize, leftLabel.style!.fontSize);
+    expect(statusText.style!.fontWeight, leftLabel.style!.fontWeight);
+    expect(statusText.style!.color, leftLabel.style!.color);
 
     // 顶栏长剧名仍然只在 Expanded 里省略（不会把页面撑破）。
     expect(find.text(title), findsOneWidget);
     expect(tester.takeException(), isNull);
+
+    await _disposePlayer(tester);
+  });
+
+  testWidgets('横屏全屏：底部控件仍和之前一样随控制条自动隐藏', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final store = _FakeSeriesStore(cachedFile: File('/tmp/episode.mp4'));
+    final factory = _FakeFactory();
+    await _pumpPlayer(tester, store: store, factory: factory);
+
+    await tester.tap(find.text('全屏观看'));
+    await tester.pumpAndSettle();
+
+    await tester.pump(const Duration(milliseconds: 3700));
+    await tester.pumpAndSettle();
+
+    final bottom = find.byKey(const ValueKey('video-bottom-controls'));
+    expect(bottom, findsOneWidget);
+    final bottomOpacity = tester.widget<AnimatedOpacity>(
+      find.ancestor(of: bottom, matching: find.byType(AnimatedOpacity)).first,
+    );
+    expect(bottomOpacity.opacity, 0, reason: '横屏全屏沿用原来的底部控件随整组控制条自动隐藏');
+    expect(find.byTooltip('播放速度'), findsOneWidget);
+
+    final topOpacity = tester.widget<AnimatedOpacity>(
+      find
+          .ancestor(
+            of: find.text('测试短剧').first,
+            matching: find.byType(AnimatedOpacity),
+          )
+          .first,
+    );
+    expect(topOpacity.opacity, 0);
+
+    // 点画面可重新唤出整组控制条。
+    await tester.tapAt(const Offset(200, 300));
+    await tester.pump();
+    expect(_chromeOpacity(tester, bottom), 1);
 
     await _disposePlayer(tester);
   });
@@ -835,6 +1006,26 @@ void main() {
     expect(find.text('全屏观看'), findsNothing);
     expect(find.byIcon(Icons.fullscreen_rounded), findsNothing);
     expect(find.byIcon(Icons.fullscreen_exit_rounded), findsNothing);
+
+    await _disposePlayer(tester);
+  });
+
+  testWidgets('竖屏视频：画面顶边贴安全区顶部', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 59, bottom: 34);
+    tester.view.viewPadding = const FakeViewPadding(top: 59, bottom: 34);
+    addTearDown(tester.view.reset);
+    final store = _FakeSeriesStore(cachedFile: File('/tmp/episode.mp4'));
+    final factory = _FakeFactory(size: const Size(720, 1280));
+    await _pumpPlayer(tester, store: store, factory: factory);
+
+    final videoRect = tester.getRect(find.byType(VideoPlayer));
+    expect(videoRect.top, 59);
+    expect(videoRect.width, 390);
+    expect(videoRect.height, closeTo(390 * 1280 / 720, 0.01));
+    expect(videoRect.center.dx, 390 / 2);
+    expect(find.text('全屏观看'), findsNothing);
 
     await _disposePlayer(tester);
   });
@@ -1164,6 +1355,16 @@ void main() {
     );
     await _disposePlayer(tester);
   });
+}
+
+double _chromeOpacity(WidgetTester tester, Finder content) {
+  return tester
+      .widget<AnimatedOpacity>(
+        find
+            .ancestor(of: content, matching: find.byType(AnimatedOpacity))
+            .first,
+      )
+      .opacity;
 }
 
 const _episodes = <Chapter>[
