@@ -294,7 +294,7 @@ void main() {
     await _disposePlayer(tester);
   });
 
-  testWidgets('进度条两侧显示时间；缓存档位清晰度只展示不可切换', (tester) async {
+  testWidgets('时间在播放键右边（mm:ss/mm:ss）；缓存清晰度只展示不可切换', (tester) async {
     final store = _FakeSeriesStore(
       cachedFile: File('/tmp/episode.mp4'),
       manifest: OfflineSeries(
@@ -321,17 +321,63 @@ void main() {
     await _pumpPlayer(tester, store: store, factory: factory, api: _FakeApi());
     await tester.pump(const Duration(milliseconds: 100));
 
-    // 当前时间在左、总时长在右（假 controller 固定 120s）。
-    expect(find.text('00:00'), findsOneWidget);
-    expect(find.text('02:00'), findsOneWidget);
-    expect(
-      tester.getCenter(find.text('00:00')).dx,
-      lessThan(tester.getCenter(find.text('02:00')).dx),
+    // 当前时间 / 总时长合并成一个 mm:ss/mm:ss，紧跟在播放键右侧
+    // （假 controller 固定 120s）。
+    final time = find.byKey(const ValueKey('video-playback-time'));
+    final playPauseIcon = find.byWidgetPredicate(
+      (widget) =>
+          widget is Icon &&
+          (widget.icon == Icons.play_arrow_rounded ||
+              widget.icon == Icons.pause_rounded),
     );
+    expect(playPauseIcon, findsOneWidget);
+    expect(find.text('00:00/02:00'), findsOneWidget);
+    final pauseCenter = tester.getCenter(playPauseIcon);
+    expect(tester.getRect(time).left, greaterThan(pauseCenter.dx));
+    expect(
+      tester.getRect(time).center.dy,
+      closeTo(pauseCenter.dy, 0.01),
+      reason: '时间和播放键在同一行',
+    );
+
+    // 时间统一复用底栏左侧的字样：13pt、w500、白色。
+    final leftLabel = tester.widget<Text>(find.text('第 1 集'));
+    final timeText = tester.widget<Text>(time);
+    expect(timeText.style!.fontSize, leftLabel.style!.fontSize);
+    expect(timeText.style!.fontWeight, leftLabel.style!.fontWeight);
+    expect(timeText.style!.color, leftLabel.style!.color);
 
     // 缓存档位能拿到：展示 720P，且 chip 没有点击行为。
     expect(find.text('720P'), findsOneWidget);
     expect(find.byTooltip('当前清晰度（暂不支持切换）'), findsOneWidget);
+
+    await _disposePlayer(tester);
+  });
+
+  testWidgets('竖屏视频：进度条贴画面底边，操作行在黑区垂直居中', (tester) async {
+    tester.view.physicalSize = const Size(402, 874);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 62, bottom: 34);
+    tester.view.viewPadding = const FakeViewPadding(top: 62, bottom: 34);
+    addTearDown(tester.view.reset);
+    final store = _FakeSeriesStore(cachedFile: File('/tmp/episode.mp4'));
+    final factory = _FakeFactory(size: const Size(720, 1280));
+    await _pumpPlayer(tester, store: store, factory: factory);
+
+    final videoRect = tester.getRect(find.byType(VideoPlayer));
+    final slider = find.byType(Slider);
+    expect(videoRect.top, 62);
+    expect(tester.getRect(slider).center.dy, closeTo(videoRect.bottom, 0.01));
+    expect(
+      tester.getCenter(find.byKey(const ValueKey('video-bottom-controls'))).dy,
+      closeTo((videoRect.bottom + 874) / 2, 0.01),
+      reason: '操作行应在视频下方黑色区域垂直居中',
+    );
+
+    final sliderTheme = SliderTheme.of(tester.element(slider));
+    expect(sliderTheme.inactiveTrackColor, Colors.transparent);
+    expect(sliderTheme.thumbColor, sliderTheme.activeTrackColor);
+    expect(sliderTheme.overlayColor, Colors.transparent);
 
     await _disposePlayer(tester);
   });
@@ -852,10 +898,52 @@ void main() {
       lessThan(tester.getCenter(speed).dx),
       reason: '时间/电量/网络应该在倍速左边',
     );
+    final leftLabel = tester.widget<Text>(find.text('第 1 集'));
+    final statusText = tester.widget<Text>(
+      find.descendant(of: cluster, matching: find.text('86%')),
+    );
+    expect(statusText.style!.fontSize, leftLabel.style!.fontSize);
+    expect(statusText.style!.fontWeight, leftLabel.style!.fontWeight);
+    expect(statusText.style!.color, leftLabel.style!.color);
 
     // 顶栏长剧名仍然只在 Expanded 里省略（不会把页面撑破）。
     expect(find.text(title), findsOneWidget);
     expect(tester.takeException(), isNull);
+
+    await _disposePlayer(tester);
+  });
+
+  testWidgets('横屏全屏：底部控件 3.5s 后仍常驻，顶部仍自动隐藏', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final store = _FakeSeriesStore(cachedFile: File('/tmp/episode.mp4'));
+    final factory = _FakeFactory();
+    await _pumpPlayer(tester, store: store, factory: factory);
+
+    await tester.tap(find.text('全屏观看'));
+    await tester.pumpAndSettle();
+
+    await tester.pump(const Duration(milliseconds: 3700));
+    await tester.pumpAndSettle();
+
+    final bottom = find.byKey(const ValueKey('video-bottom-controls'));
+    expect(bottom, findsOneWidget);
+    final bottomOpacity = tester.widget<AnimatedOpacity>(
+      find.ancestor(of: bottom, matching: find.byType(AnimatedOpacity)).first,
+    );
+    expect(bottomOpacity.opacity, 1, reason: '全屏时底部控件不能被自动隐藏计时带走');
+    expect(find.byTooltip('播放速度'), findsOneWidget);
+
+    final topOpacity = tester.widget<AnimatedOpacity>(
+      find
+          .ancestor(
+            of: find.text('测试短剧').first,
+            matching: find.byType(AnimatedOpacity),
+          )
+          .first,
+    );
+    expect(topOpacity.opacity, 0, reason: '顶部控制条仍按原来的 3.5s 隐藏');
 
     await _disposePlayer(tester);
   });

@@ -117,6 +117,7 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
   bool _advancing = false;
 
   /// 控制条显隐：播放中 3.5s 后自动隐藏，点画面切换。暂停时强制常显。
+  /// 横屏全屏时底部控件强制常显，只有顶部（和竖屏提示）照常自动隐藏。
   bool _controlsVisible = true;
   Timer? _hideTimer;
 
@@ -202,6 +203,9 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
   static const double _fullscreenHintFontSize = 12;
   static const double _fullscreenHintVerticalPadding = 8;
   static const String _fullscreenHintLabel = '全屏观看';
+
+  /// 进度条的可触摸高度。轨道位于这个盒子的垂直中心，竖屏下和画面底边重合。
+  static const double _progressTouchHeight = 48;
 
   /// 播放页恒为黑底：状态栏图标固定白色，不能沿用上一页留下的样式。
   ///
@@ -1395,12 +1399,13 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
               landscape: _canFullscreen,
             );
             final hintTop = videoRect.bottom + _fullscreenHintGap;
+            final portraitContentBottom = showFullscreenHint
+                ? hintTop + _fullscreenHintHeight(context)
+                : videoRect.bottom;
             return Stack(
               children: [
-                // 视频铺满整屏：全屏横屏时也要盖住底部安全区（Home 指示条那一条），
-                // 否则画面下方会留一道黑边。顶部控制条始终避让状态栏；底部控制条
-                // 只在竖屏避让安全区——全屏横屏时贴到屏幕最底边，否则 Home 指示条
-                // 那一条会在控件下面留出空隙。
+                // 视频画面层铺满整页；竖屏下进度条和操作行分别按真实画面底边、
+                // 下方黑区居中摆放，下面的分支再处理。顶部控制条始终避让状态栏。
                 Positioned.fill(child: _buildPager(showChrome: showChrome)),
                 // 状态栏底衬：控制条 3.5s 自动隐藏后，画面会直接铺到状态栏
                 // 后面；白色图标叠在亮画面上会看不清。这层渐变不跟控制条一起
@@ -1423,22 +1428,67 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
                       child: _chrome(_buildTopBar()),
                     ),
                   ),
-                if (showChrome)
+                if (showChrome && _fullscreen)
                   Positioned(
                     left: 0,
                     right: 0,
                     bottom: 0,
                     child: SafeArea(
                       top: false,
-                      // 全屏横屏时不再避让底部安全区：控制条要完全贴底，
-                      // 否则 Home 指示条那一条会在控件下方留出空隙。
-                      bottom: !_fullscreen,
-                      child: _chrome(_buildBottomBar(speed, quality)),
+                      bottom: false,
+                      child: _chrome(
+                        Container(
+                          padding: const EdgeInsets.fromLTRB(12, 30, 12, 12),
+                          decoration: const BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.bottomCenter,
+                              end: Alignment.topCenter,
+                              colors: [Color(0xB3000000), Color(0x00000000)],
+                            ),
+                          ),
+                          child: _buildBottomBar(
+                            speed,
+                            quality,
+                            withProgress: true,
+                          ),
+                        ),
+                        // 横屏全屏时底部控件常驻：顶部仍可 3.5s 自动隐藏，
+                        // 但不把底部的选集/进度/时间/播放等一起淡掉。
+                        forceVisible: true,
+                      ),
                     ),
                   ),
-                // 全屏入口放在视频下方：控制条隐藏时一起淡出且不接收点击
-                // （点画面应该唤出控制条，而不是误进全屏）。放在控制条之后，
-                // 窄屏上提示与底部渐变区重叠时也能点到、不会被盖住。
+                if (showChrome && !_fullscreen && controller != null) ...[
+                  // 竖屏：进度条贴在真实画面下边缘，轨道中心与视频底边重合；
+                  // 48pt 触摸区以它为中轴，上下各探出 24pt。
+                  Positioned(
+                    top: videoRect.bottom - _progressTouchHeight / 2,
+                    left: 0,
+                    right: 0,
+                    height: _progressTouchHeight,
+                    child: _chrome(_buildProgressBar()),
+                  ),
+                  // 底部操作行在画面（横屏视频还含「全屏观看」）下方的黑色
+                  // 区域里整体垂直居中；左右仍保持原来的 12pt 边距。
+                  Positioned(
+                    top: portraitContentBottom,
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: Align(
+                      alignment: Alignment.center,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: _chrome(
+                          _buildBottomBar(speed, quality, withProgress: false),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+                // 全屏入口放在视频下方：顶部/底部控件隐藏时一起淡出且不接收点击
+                // （点画面应该唤出控制条，而不是误进全屏）。放在底部控件之后，
+                // 保证提示本身不会被操作行盖住。
                 if (showFullscreenHint)
                   Positioned(
                     top: hintTop,
@@ -1483,11 +1533,14 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
   }
 
   /// 控制条的淡入淡出 + 隐藏时不接收点击。
-  Widget _chrome(Widget child) {
+  ///
+  /// [forceVisible] 用于横屏全屏的底部控件：顶部仍可自动隐藏，底部不隐藏。
+  Widget _chrome(Widget child, {bool forceVisible = false}) {
+    final visible = forceVisible || _controlsVisible;
     return IgnorePointer(
-      ignoring: !_controlsVisible,
+      ignoring: !visible,
       child: AnimatedOpacity(
-        opacity: _controlsVisible ? 1 : 0,
+        opacity: visible ? 1 : 0,
         duration: const Duration(milliseconds: 180),
         child: child,
       ),
@@ -2029,14 +2082,8 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
     final battery = _systemStatus.batteryPercent;
     final network = _systemStatus.networkLabel;
     final time = _formatClock(_clockNow);
-    // 14pt 常规字重：比 15pt 剧名小一号、比原来的 12pt 状态字大一点。
-    // 不再铺胶囊底，只靠柔和投影保证亮画面上读得清。
-    final style = TextStyle(
-      color: Colors.white,
-      fontSize: 14,
-      fontWeight: FontWeight.w400,
-      shadows: const [Shadow(color: Color(0x99000000), blurRadius: 6)],
-    );
+    // 和左侧「第 N 集 / 详情 / 评论」同一套底栏字体（13pt / w500 / 白色）。
+    final style = playerBarTextStyle(context);
     return Semantics(
       label: [
         '时间 $time',
@@ -2048,14 +2095,14 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
         key: const ValueKey('player-system-status'),
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(time, style: style, textScaler: TextScaler.noScaling),
+          Text(time, style: style),
           if (battery != null) ...[
             const SizedBox(width: 8),
-            Text('$battery%', style: style, textScaler: TextScaler.noScaling),
+            Text('$battery%', style: style),
           ],
           if (network != null) ...[
             const SizedBox(width: 8),
-            Text(network, style: style, textScaler: TextScaler.noScaling),
+            Text(network, style: style),
           ],
         ],
       ),
@@ -2102,114 +2149,128 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
     return '';
   }
 
-  Widget _buildBottomBar(double speed, String quality) {
+  Duration _shownPosition(VideoPlayerValue value) {
+    final duration = value.duration;
+    final position = value.position > duration ? duration : value.position;
+    return _dragValue == null
+        ? position
+        : Duration(milliseconds: _dragValue!.round());
+  }
+
+  /// 竖屏进度条：单独叠在视频底边上，不占底部操作行的位置。
+  Widget _buildProgressBar() {
     final controller = _controller;
     if (controller == null) return const SizedBox.shrink();
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 30, 12, 12),
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.bottomCenter,
-          end: Alignment.topCenter,
-          colors: [Color(0xB3000000), Color(0x00000000)],
-        ),
+    return ValueListenableBuilder<VideoPlayerValue>(
+      valueListenable: controller,
+      builder: (context, value, _) => SizedBox(
+        height: _progressTouchHeight,
+        child: _buildProgressSlider(context, value, _shownPosition(value)),
       ),
-      child: ValueListenableBuilder<VideoPlayerValue>(
-        valueListenable: controller,
-        builder: (context, value, _) {
-          final duration = value.duration;
-          final position = value.position > duration
-              ? duration
-              : value.position;
-          final maxMs = duration.inMilliseconds.toDouble();
-          final shown = _dragValue == null
-              ? position
-              : Duration(milliseconds: _dragValue!.round());
-          const timeStyle = TextStyle(color: Colors.white70, fontSize: 12);
-          return Column(
-            mainAxisSize: MainAxisSize.min,
+    );
+  }
+
+  Widget _buildProgressSlider(
+    BuildContext context,
+    VideoPlayerValue value,
+    Duration shown,
+  ) {
+    final duration = value.duration;
+    final maxMs = duration.inMilliseconds.toDouble();
+    final scheme = Theme.of(context).colorScheme;
+    return SliderTheme(
+      data: SliderTheme.of(context).copyWith(
+        trackHeight: 2,
+        activeTrackColor: scheme.primary,
+        inactiveTrackColor: Colors.transparent,
+        disabledActiveTrackColor: scheme.primary.withValues(alpha: 0.38),
+        disabledInactiveTrackColor: Colors.transparent,
+        thumbColor: scheme.primary,
+        disabledThumbColor: scheme.primary.withValues(alpha: 0.38),
+        overlayColor: Colors.transparent,
+        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+        overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+      ),
+      child: Slider(
+        min: 0,
+        max: maxMs <= 0 ? 1 : maxMs,
+        value: shown.inMilliseconds.toDouble().clamp(0, maxMs <= 0 ? 1 : maxMs),
+        // 拖动中只改显示值，松手才真正 seek：每 tick 都 seek 会
+        // 对回环连发 Range 请求，真机会卡。
+        onChanged: (ms) {
+          _hideTimer?.cancel();
+          setState(() => _dragValue = ms);
+        },
+        onChangeEnd: (ms) {
+          setState(() => _dragValue = null);
+          _seekTo(Duration(milliseconds: ms.round()));
+          _scheduleHide();
+        },
+      ),
+    );
+  }
+
+  /// 底部操作行。左侧文字样式是底栏基准（见 [playerBarTextStyle]），
+  /// 当前 / 总时长放在播放键紧右侧；倍速与相关仍贴右端。
+  Widget _buildActionRow(
+    BuildContext context, {
+    required VideoPlayerValue value,
+    required Duration shown,
+    required Duration duration,
+    required double speed,
+    required String quality,
+  }) {
+    final timeStyle = playerBarTextStyle(context);
+    return Row(
+      key: const ValueKey('video-bottom-controls'),
+      children: [
+        Expanded(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              // 当前时间 / 总时长放在进度条左右，外沿和下方按钮行、倍速 chip
-              // 对齐（容器左右各 12pt 内边距）。
-              Row(
-                children: [
-                  Text(_formatDuration(shown), style: timeStyle),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: SliderTheme(
-                      data: SliderTheme.of(context).copyWith(
-                        trackHeight: 2,
-                        thumbShape: const RoundSliderThumbShape(
-                          enabledThumbRadius: 6,
-                        ),
-                        overlayShape: const RoundSliderOverlayShape(
-                          overlayRadius: 14,
-                        ),
-                      ),
-                      child: Slider(
-                        min: 0,
-                        max: maxMs <= 0 ? 1 : maxMs,
-                        value: shown.inMilliseconds.toDouble().clamp(
-                          0,
-                          maxMs <= 0 ? 1 : maxMs,
-                        ),
-                        // 拖动中只改显示值，松手才真正 seek：每 tick 都 seek 会
-                        // 对回环连发 Range 请求，真机会卡。
-                        onChanged: (ms) {
-                          _hideTimer?.cancel();
-                          setState(() => _dragValue = ms);
-                        },
-                        onChangeEnd: (ms) {
-                          setState(() => _dragValue = null);
-                          _seekTo(Duration(milliseconds: ms.round()));
-                          _scheduleHide();
-                        },
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(_formatDuration(duration), style: timeStyle),
-                ],
+              _buildEpisodeButton(),
+              if (widget.args.seriesId.isNotEmpty) ...[
+                PlayerBarText(
+                  label: '详情',
+                  onTap: () => unawaited(_openDetailSheet()),
+                ),
+                PlayerBarText(
+                  label: '评论',
+                  tooltip: '本集评论',
+                  onTap: () => unawaited(_openEpisodeComments()),
+                ),
+              ],
+            ],
+          ),
+        ),
+        IconButton.filled(
+          onPressed: _togglePlay,
+          icon: Icon(
+            value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+          ),
+          iconSize: 30,
+        ),
+        Expanded(
+          child: Row(
+            children: [
+              const SizedBox(width: 4),
+              Text(
+                '${_formatDuration(shown)}/${_formatDuration(duration)}',
+                key: const ValueKey('video-playback-time'),
+                maxLines: 1,
+                softWrap: false,
+                style: timeStyle,
               ),
-              const SizedBox(height: 2),
-              // 操作行三段等分：中间是播放/暂停（左右两个 Expanded 等宽，
-              // 所以它永远在屏幕正中）；左边三颗按钮在左半区均分，不再全挤
-              // 在左边缘留出一大块空白；右边「清晰度 + 倍速」贴右端。
-              Row(
-                children: [
-                  Expanded(
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
                     child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        _buildEpisodeButton(),
-                        if (widget.args.seriesId.isNotEmpty) ...[
-                          PlayerBarText(
-                            label: '详情',
-                            onTap: () => unawaited(_openDetailSheet()),
-                          ),
-                          PlayerBarText(
-                            label: '评论',
-                            tooltip: '本集评论',
-                            onTap: () => unawaited(_openEpisodeComments()),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  IconButton.filled(
-                    onPressed: _togglePlay,
-                    icon: Icon(
-                      value.isPlaying
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded,
-                    ),
-                    iconSize: 30,
-                  ),
-                  Expanded(
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        // 「相关」紧贴播放键：用当前剧名（去掉第 x 集）搜索相关短剧。
+                        // 「相关」：用当前剧名（去掉第 x 集）搜索相关短剧。
                         if (widget.args.seriesId.isNotEmpty ||
                             _relatedQuery.isNotEmpty) ...[
                           PlayerBarText(
@@ -2229,14 +2290,7 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
                           const SizedBox(width: 4),
                         ],
                         if (_fullscreen) ...[
-                          // 窄屏上整体等比缩放，宁可变小也不挤压倍速。
-                          Flexible(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerRight,
-                              child: _buildSystemStatusCluster(),
-                            ),
-                          ),
+                          _buildSystemStatusCluster(),
                           const SizedBox(width: 8),
                         ],
                         PlaybackSpeedButton(
@@ -2247,12 +2301,48 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
                       ],
                     ),
                   ),
-                ],
+                ),
               ),
             ],
-          );
-        },
-      ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// 横屏全屏的底栏包含进度条；竖屏下进度条独立贴在画面底部，这里只画操作行。
+  Widget _buildBottomBar(
+    double speed,
+    String quality, {
+    required bool withProgress,
+  }) {
+    final controller = _controller;
+    if (controller == null) return const SizedBox.shrink();
+    return ValueListenableBuilder<VideoPlayerValue>(
+      valueListenable: controller,
+      builder: (context, value, _) {
+        final shown = _shownPosition(value);
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (withProgress) ...[
+              SizedBox(
+                height: _progressTouchHeight,
+                child: _buildProgressSlider(context, value, shown),
+              ),
+              const SizedBox(height: 2),
+            ],
+            _buildActionRow(
+              context,
+              value: value,
+              shown: shown,
+              duration: value.duration,
+              speed: speed,
+              quality: quality,
+            ),
+          ],
+        );
+      },
     );
   }
 }
