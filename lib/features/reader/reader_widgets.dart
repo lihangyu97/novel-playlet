@@ -547,7 +547,9 @@ class _ReaderSettingsSheetState extends ConsumerState<ReaderSettingsSheet> {
       backgroundColor: paper.background,
       foregroundColor: foreground,
       closeTooltip: '关闭阅读设置',
-      child: Padding(
+      // 弹层统一 0.6 屏高：字号/行距/字重/底色这几组选项在小屏 + 大字号下
+      // 会超过可用高度，用滚动兜住，别把底部内容挤到屏幕外。
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
         child: SliderTheme(
           data: SliderTheme.of(context).copyWith(

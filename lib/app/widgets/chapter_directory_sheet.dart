@@ -19,7 +19,6 @@ class ChapterDirectorySheet extends StatefulWidget {
     this.currentIndex,
     this.showVolumes = false,
     this.currentLabel = '当前',
-    this.heightFactor = 0.72,
     this.backgroundColor,
     this.foregroundColor,
   });
@@ -43,9 +42,6 @@ class ChapterDirectorySheet extends StatefulWidget {
 
   /// 当前章行尾的文案。阅读器是「当前」，详情页是「读到这里」。
   final String currentLabel;
-
-  /// 弹层高度占屏幕比例。
-  final double heightFactor;
 
   /// 弹层底色 / 前景色（阅读器按纸色传，详情页用 App 主题）。
   final Color? backgroundColor;
@@ -86,8 +82,6 @@ class _ChapterDirectorySheetState extends State<ChapterDirectorySheet> {
     return AppBottomSheet(
       title: '目录',
       subtitle: '共 ${widget.chapters.length} 章',
-      // 0.72 屏高：比设置弹层高，目录能多露几行。
-      heightFactor: widget.heightFactor,
       backgroundColor: widget.backgroundColor,
       foregroundColor: foreground,
       closeTooltip: '关闭目录',

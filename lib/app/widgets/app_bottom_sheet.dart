@@ -8,6 +8,13 @@ import '../theme/app_theme.dart';
 /// 下层页面压成一片黑，看不出「从哪弹出来的」。
 const Color appSheetBarrierColor = Color(0x4D000000);
 
+/// 所有底部弹层统一的屏高占比。
+///
+/// 0.6 屏高：露出 40% 的底层页面，弹层再高也不会顶到状态栏。想让全站弹层
+/// 一起变高/变矮只改这一个值，不要再在调用点传比例——各写一套（0.7 / 0.72 /
+/// 0.8）就是以前高度不统一的根源。
+const double appSheetHeightFactor = 0.6;
+
 /// 打开一个底部弹层（统一路由参数）。
 ///
 /// 全应用只走这里：透明路由背景（底色和圆角由 [AppBottomSheet] 自己画，
@@ -40,10 +47,13 @@ Future<T?> showAppBottomSheet<T>({
 ///    下一行、从左边对齐。
 /// 实现用 [Wrap]：每个子项先按自身固有宽度参与排布，塞不下的子项自动换行。
 ///
-/// 高度有两种模式：
-///  - 传 [heightFactor]（占屏比例）→ 内容区是 `Expanded`，适合滚动列表；
-///  - 不传 → 弹层按内容撑高，内容用 `Flexible` 包住，内部滚动视图（比如
-///    取色弹层的 `SingleChildScrollView`）在超出可用高度时仍能滚动。
+/// 高度统一由 [appSheetHeightFactor]（0.6 屏高）决定，调用方不再传比例。
+/// 内容区固定是标题区之外剩余的高度（`Expanded`），内容超出时由插槽里的
+/// 滚动视图自己滚（`ListView` / `SingleChildScrollView`），不要指望弹层被
+/// 内容撑高。
+///
+/// 底部不做安全区补偿：内容一直铺到屏幕底。确实需要给 Home 指示条留白的
+/// （例如表单的底部按钮），由内容自己加内边距。
 ///
 /// 内容插槽不自带左右内边距（标题区是 20），需要齐平时由调用方自己加。
 class AppBottomSheet extends StatelessWidget {
@@ -52,11 +62,11 @@ class AppBottomSheet extends StatelessWidget {
     this.title,
     required this.child,
     this.subtitle,
-    this.heightFactor,
     this.backgroundColor,
     this.foregroundColor,
     this.titleStyle,
     this.subtitleStyle,
+    this.footer,
     this.showClose = true,
     this.closeTooltip = '关闭',
     this.showDivider = true,
@@ -72,8 +82,11 @@ class AppBottomSheet extends StatelessWidget {
   /// 内容插槽。
   final Widget child;
 
-  /// 弹层高度占屏幕的比例；不传则按内容撑高。
-  final double? heightFactor;
+  /// 固定在弹层底部的操作区（比如取色弹层的「取消 / 确定」）。
+  ///
+  /// 放在内容滚动区之外：0.6 屏高时表单内容会滚，操作按钮始终可见。
+  /// 底部同样不做安全区补偿，下内边距由 footer 自己给。
+  final Widget? footer;
 
   /// 底色，默认 `colorScheme.surface`。阅读页按纸色传。
   final Color? backgroundColor;
@@ -95,15 +108,9 @@ class AppBottomSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
     final background = backgroundColor ?? theme.colorScheme.surface;
     final foreground = foregroundColor ?? theme.colorScheme.onSurface;
     final hasTitle = title != null && title!.trim().isNotEmpty;
-    // 没有标题区就没有 Column 的 Flexible/Expanded 撑高来源，必须给固定高度。
-    assert(
-      hasTitle || heightFactor != null,
-      '没有标题的 AppBottomSheet 必须传 heightFactor',
-    );
     final effectiveTitleStyle =
         titleStyle ??
         theme.textTheme.titleMedium?.copyWith(
@@ -129,57 +136,52 @@ class AppBottomSheet extends StatelessWidget {
       borderRadius: const BorderRadius.vertical(
         top: Radius.circular(AppTheme.sheetRadius),
       ),
-      // 弹层底色一直铺到屏幕底：把 Home 指示条的高度做成容器内部留白，
-      // 而不是交给外层 SafeArea，否则最底部会露出一条弹层外的透明带。
-      // 无标题弹层（详情）由内容自己的底部操作栏避让安全区，这里不再叠一次。
-      child: Padding(
-        padding: EdgeInsets.only(bottom: hasTitle ? bottomInset : 0),
-        child: Column(
-          mainAxisSize: heightFactor == null
-              ? MainAxisSize.min
-              : MainAxisSize.max,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (hasTitle) ...[
-              _TitleBar(
-                title: title!,
-                subtitle: subtitle,
-                titleStyle: effectiveTitleStyle,
-                subtitleStyle: effectiveSubtitleStyle,
-                foreground: foreground,
-                showClose: showClose,
-                closeTooltip: closeTooltip,
+      // 弹层底色一直铺到屏幕底。底部不做安全区补偿（全站弹层统一贴底），
+      // 需要给 Home 指示条留白的内容自己在底部加内边距。
+      child: Column(
+        mainAxisSize: MainAxisSize.max,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (hasTitle) ...[
+            _TitleBar(
+              title: title!,
+              subtitle: subtitle,
+              titleStyle: effectiveTitleStyle,
+              subtitleStyle: effectiveSubtitleStyle,
+              foreground: foreground,
+              showClose: showClose,
+              closeTooltip: closeTooltip,
+            ),
+            if (showDivider)
+              Divider(
+                height: 0.5,
+                thickness: 0.5,
+                color: foreground.withValues(alpha: 0.08),
               ),
-              if (showDivider)
-                Divider(
-                  height: 0.5,
-                  thickness: 0.5,
-                  color: foreground.withValues(alpha: 0.08),
-                ),
-              heightFactor == null
-                  ? Flexible(child: child)
-                  : Expanded(child: child),
-            ] else
-              Expanded(
-                child: Stack(
-                  children: [
-                    Positioned.fill(child: child),
-                    if (showClose)
-                      Positioned(
-                        top: 10,
-                        right: 12,
-                        child: _FloatingCloseButton(tooltip: closeTooltip),
-                      ),
-                  ],
-                ),
+            Expanded(child: child),
+          ] else
+            Expanded(
+              child: Stack(
+                children: [
+                  Positioned.fill(child: child),
+                  if (showClose)
+                    Positioned(
+                      top: 10,
+                      right: 12,
+                      child: _FloatingCloseButton(tooltip: closeTooltip),
+                    ),
+                ],
               ),
-          ],
-        ),
+            ),
+          if (footer != null) footer!,
+        ],
       ),
     );
 
-    if (heightFactor == null) return sheet;
-    return FractionallySizedBox(heightFactor: heightFactor, child: sheet);
+    return FractionallySizedBox(
+      heightFactor: appSheetHeightFactor,
+      child: sheet,
+    );
   }
 }
 

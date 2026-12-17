@@ -10,7 +10,7 @@ import 'episode_tile.dart';
 
 /// 选集弹层每个 tab 的集数：78 集 = 13 行 × 6 列，正好比一屏多一点。
 ///
-/// 弹层高度只有 0.7 屏，1000+ 集整页平铺会铺出几十屏空白；按 78 集分 tab 后
+/// 弹层高度只有 0.6 屏，1000+ 集整页平铺会铺出几十屏空白；按 78 集分 tab 后
 /// 最多横向滑几下就能定位（tab 标签直接写集数区间）。详情页的内嵌选集用
 /// 36 集/tab 是因为那里还要展开/收起，两者互不影响。
 const int episodesPerTab = 78;
@@ -87,7 +87,6 @@ class _EpisodePickerBodyState extends State<_EpisodePickerBody>
     return AppBottomSheet(
       title: '选集',
       subtitle: '共 ${widget.episodes.length} 集 · ${widget.seriesTitle}',
-      heightFactor: 0.7,
       closeTooltip: '关闭选集',
       // tab 样式与详情页选集一致：可横向滑动、内容可左右滑，不要下划线，
       // 当前 tab 只靠主色 + 加粗区分。
@@ -117,7 +116,7 @@ class _EpisodePickerBodyState extends State<_EpisodePickerBody>
                 Tab(height: 36, text: _tabLabel(tab)),
             ],
           ),
-          // 78 集（13 行）放不进 0.7 屏高的弹层，每个 tab 内单独滚动。
+          // 78 集（13 行）放不进 0.6 屏高的弹层，每个 tab 内单独滚动。
           Expanded(
             child: TabBarView(
               controller: _tabController,

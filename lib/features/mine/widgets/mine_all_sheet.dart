@@ -97,7 +97,6 @@ class _MineAllSheetState extends ConsumerState<MineAllSheet> {
         MineAllScope.collection => '全部收藏',
       },
       subtitle: total == null ? null : '共 $total 条',
-      heightFactor: 0.72,
       child: _body(async, visible),
     );
   }
