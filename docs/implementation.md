@@ -561,6 +561,9 @@ AVPlayer
   隐藏状态栏；退出/返回/离开/切到竖屏视频都恢复竖屏（全屏时顶栏返回键先退全屏）。
   全屏横屏下同样支持上下滑切集；旋转（进出全屏）后按新 viewport 高度把 PageView 拉回当前集，
   避免 pixel offset 不换算导致停在半页。
+  竖屏播放时的画面位置：横屏视频把画面和「全屏观看」胶囊当成一组、整组在 viewport 垂直居中；
+  竖屏视频的画面顶边贴安全区顶部。横屏全屏仍保持原来的单画面居中。移动的只有画面（和紧贴它的
+  全屏入口），顶部/底部控制条及状态栏底衬的位置不变。
 - 状态栏：播放页整页黑底，用页面级 `AnnotatedRegion<SystemUiOverlayStyle>` 固定**白色图标**
   （透明状态栏；Android 看 `statusBarIconBrightness`，iOS 看语义相反的 `statusBarBrightness`）。
   不能依赖「没声明就沿用上一页」：框架只在图层树里找到 `AnnotatedRegion` 时才下发样式，而详情页在

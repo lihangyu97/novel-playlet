@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -192,6 +193,15 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
 
   /// 横屏判定：接近 1 的方图不算，避免给错按钮。
   static const double _landscapeAspect = 1.05;
+
+  /// 「全屏观看」胶囊和画面之间的间距。
+  static const double _fullscreenHintGap = 8;
+
+  /// 「全屏观看」胶囊的图标、文案与上下内边距；横屏视频分组居中时要用。
+  static const double _fullscreenHintIconSize = 18;
+  static const double _fullscreenHintFontSize = 12;
+  static const double _fullscreenHintVerticalPadding = 8;
+  static const String _fullscreenHintLabel = '全屏观看';
 
   /// 播放页恒为黑底：状态栏图标固定白色，不能沿用上一页留下的样式。
   ///
@@ -1371,16 +1381,20 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
         backgroundColor: Colors.black,
         body: LayoutBuilder(
           builder: (context, constraints) {
-            // 视频在 Center + AspectRatio 里居中铺开，画面高度 = 屏宽 / 宽高比，
-            // 上下各留一条黑边。「全屏观看」提示要贴在真实画面下边缘 8px 处，
-            // 不能按整屏底部摆，否则 16:9 视频下方会说远不近。
+            // 竖屏时横屏视频把画面和「全屏观看」胶囊视为一组、整体垂直居中；
+            // 竖屏视频的画面顶边贴安全区顶部。横屏全屏保持画面单独居中。
+            // 「全屏观看」始终贴在真实画面下边缘 8px 处，不能按整屏底部摆。
             final controller = _controller;
             final aspect = controller == null
                 ? 16 / 9
                 : _aspectOf(controller.value);
-            final videoHeight = constraints.maxWidth / aspect;
-            final hintTop =
-                (constraints.maxHeight - videoHeight) / 2 + videoHeight + 8;
+            final videoRect = _videoRectFor(
+              context,
+              constraints.biggest,
+              aspect,
+              landscape: _canFullscreen,
+            );
+            final hintTop = videoRect.bottom + _fullscreenHintGap;
             return Stack(
               children: [
                 // 视频铺满整屏：全屏横屏时也要盖住底部安全区（Home 指示条那一条），
@@ -1487,11 +1501,15 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
   Widget _buildFullscreenHint() {
     return Semantics(
       button: true,
-      label: '全屏观看',
+      label: _fullscreenHintLabel,
       child: GestureDetector(
         onTap: () => unawaited(_enterFullscreen()),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          key: const ValueKey('video-fullscreen-hint'),
+          padding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: _fullscreenHintVerticalPadding,
+          ),
           decoration: BoxDecoration(
             color: Colors.white10,
             borderRadius: BorderRadius.circular(20),
@@ -1499,11 +1517,18 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
           child: const Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.fullscreen_rounded, color: Colors.white70, size: 18),
+              Icon(
+                Icons.fullscreen_rounded,
+                color: Colors.white70,
+                size: _fullscreenHintIconSize,
+              ),
               SizedBox(width: 6),
               Text(
-                '全屏观看',
-                style: TextStyle(color: Colors.white70, fontSize: 12),
+                _fullscreenHintLabel,
+                style: TextStyle(
+                  color: Colors.white70,
+                  fontSize: _fullscreenHintFontSize,
+                ),
               ),
             ],
           ),
@@ -1656,49 +1681,101 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
     // 固定两个插槽：旧帧在最底层、当前视频在第二层。旧帧释放时用
     // SizedBox 占住第 0 个位置，避免第二层的平台视图因为 children 下标变化
     // 被重建（iOS platformView 重建会闪一下黑）。
-    return Stack(
-      alignment: Alignment.center,
-      children: [
-        if (retainedReady)
-          Center(
-            child: AspectRatio(
-              aspectRatio: _aspectOf(retained.value),
-              child: VideoPlayer(retained),
-            ),
-          )
-        else
-          const SizedBox.shrink(),
-        if (currentReady)
-          ValueListenableBuilder<VideoPlayerValue>(
-            valueListenable: controller,
-            builder: (context, value, _) => Stack(
-              alignment: Alignment.center,
-              children: [
-                Center(
-                  child: AspectRatio(
-                    aspectRatio: _aspectOf(value),
-                    child: VideoPlayer(controller),
-                  ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final viewport = constraints.biggest;
+
+        Widget videoFrame(VideoPlayerController target) {
+          final rect = _videoRectFor(
+            context,
+            viewport,
+            _aspectOf(target.value),
+            landscape: _isLandscapeVideo(target.value),
+          );
+          return Positioned.fromRect(rect: rect, child: VideoPlayer(target));
+        }
+
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            if (retainedReady)
+              videoFrame(retained)
+            else
+              const SizedBox.shrink(),
+            if (currentReady)
+              ValueListenableBuilder<VideoPlayerValue>(
+                valueListenable: controller,
+                builder: (context, value, _) => Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    videoFrame(controller),
+                    // seek / 弱网时画面会停住，没有反馈会以为卡死。
+                    if (value.isBuffering)
+                      const Center(
+                        child: SizedBox(
+                          width: 34,
+                          height: 34,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.5,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
-                // seek / 弱网时画面会停住，没有反馈会以为卡死。
-                if (value.isBuffering)
-                  const SizedBox(
-                    width: 34,
-                    height: 34,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2.5,
-                      color: Colors.white,
-                    ),
-                  ),
-              ],
-            ),
-          )
-        else if (showSpinner)
-          _buildLoading()
-        else
-          const ColoredBox(color: Colors.black),
-      ],
+              )
+            else if (showSpinner)
+              _buildLoading()
+            else
+              const ColoredBox(color: Colors.black),
+          ],
+        );
+      },
     );
+  }
+
+  /// 竖屏画面的布局位置。
+  ///
+  /// - 横屏视频：画面 + 间距 +「全屏观看」胶囊整体在 viewport 垂直居中；
+  /// - 竖屏视频：画面顶边贴安全区顶部（`MediaQuery.padding.top`）；
+  /// - 横屏全屏：保持原来的单画面居中。
+  Rect _videoRectFor(
+    BuildContext context,
+    Size viewport,
+    double aspectRatio, {
+    required bool landscape,
+  }) {
+    final width = math.min(viewport.width, viewport.height * aspectRatio);
+    final height = width / aspectRatio;
+    final left = (viewport.width - width) / 2;
+    final double top;
+    if (_fullscreen) {
+      top = (viewport.height - height) / 2;
+    } else if (landscape) {
+      final groupHeight =
+          height + _fullscreenHintGap + _fullscreenHintHeight(context);
+      top = (viewport.height - groupHeight) / 2;
+    } else {
+      top = MediaQuery.paddingOf(context).top;
+    }
+    return Rect.fromLTWH(left, top, width, height);
+  }
+
+  /// 按「全屏观看」实际文字行高算胶囊高度；字号放大时整体居中也不会偏。
+  double _fullscreenHintHeight(BuildContext context) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: _fullscreenHintLabel,
+        style: DefaultTextStyle.of(context).style
+            .merge(const TextStyle(fontSize: _fullscreenHintFontSize)),
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final contentHeight = math.max(_fullscreenHintIconSize, painter.height);
+    painter.dispose();
+    return contentHeight + _fullscreenHintVerticalPadding * 2;
   }
 
   /// 预热还没就绪的占位：封面（或黑底）+ 轻量 spinner + 集数，避免大

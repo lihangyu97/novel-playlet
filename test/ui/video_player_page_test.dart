@@ -683,22 +683,26 @@ void main() {
     await _disposePlayer(tester);
   });
 
-  testWidgets('横屏视频：视频下方显示「全屏观看」，控制条不再有全屏按钮', (tester) async {
+  testWidgets('横屏视频：画面与「全屏观看」整体居中，控制条不再有全屏按钮', (tester) async {
     final store = _FakeSeriesStore(cachedFile: File('/tmp/episode.mp4'));
     final factory = _FakeFactory();
     await _pumpPlayer(tester, store: store, factory: factory);
 
-    // 16:9 视频在 800x600 测试窗口里画面高 450、居中（顶部 75），提示贴画面
-    // 下边缘 8px，所以文字应在画面底边（525）之下、屏幕底边之上。
-    const videoHeight = 800 / (1280 / 720);
-    const videoTop = (600 - videoHeight) / 2;
-    final hintRect = tester.getRect(find.text('全屏观看'));
-    expect(
-      hintRect.top,
-      greaterThan(videoTop + videoHeight),
-      reason: '提示应贴在真实视频画面下方',
+    // 16:9 视频在 800x600 测试窗口里画面宽 800 / 高 450。竖屏播放时把
+    // 画面和下方 8px 的「全屏观看」胶囊视为一组，组中心对齐 viewport 中心。
+    final videoRect = tester.getRect(find.byType(VideoPlayer));
+    final hintRect = tester.getRect(
+      find.byKey(const ValueKey('video-fullscreen-hint')),
     );
-    expect(hintRect.top, lessThan(600));
+    expect(videoRect.width, 800);
+    expect(videoRect.height, 450);
+    expect(hintRect.top, closeTo(videoRect.bottom + 8, 0.01));
+    expect(
+      (videoRect.top + hintRect.bottom) / 2,
+      closeTo(600 / 2, 0.01),
+      reason: '画面和全屏入口应作为一组整体垂直居中',
+    );
+    expect(find.text('全屏观看'), findsOneWidget);
 
     // 底部控制条里不再有全屏图标：旧入口的 tooltip 与图标都不应存在。
     expect(find.byTooltip('全屏'), findsNothing);
@@ -713,6 +717,35 @@ void main() {
       greaterThan(400),
       reason: '倍速入口应在控制区右下角',
     );
+
+    await _disposePlayer(tester);
+  });
+
+  testWidgets('横屏全屏：画面仍单独居中，不套用竖屏分组布局', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final store = _FakeSeriesStore(cachedFile: File('/tmp/episode.mp4'));
+    final factory = _FakeFactory();
+    await _pumpPlayer(tester, store: store, factory: factory);
+
+    final before = tester.getRect(find.byType(VideoPlayer));
+    expect(
+      before.top,
+      lessThan((844 - before.height) / 2),
+      reason: '竖屏播放时横屏视频要和全屏入口成组居中，因此比单纯居中靠上',
+    );
+
+    await tester.tap(find.text('全屏观看'));
+    await tester.pumpAndSettle();
+
+    final after = tester.getRect(find.byType(VideoPlayer));
+    expect(
+      after.top,
+      closeTo((844 - after.height) / 2, 0.01),
+      reason: '进入横屏全屏后仍按原来的单画面水平/垂直居中',
+    );
+    expect(find.text('全屏观看'), findsNothing);
 
     await _disposePlayer(tester);
   });
@@ -835,6 +868,26 @@ void main() {
     expect(find.text('全屏观看'), findsNothing);
     expect(find.byIcon(Icons.fullscreen_rounded), findsNothing);
     expect(find.byIcon(Icons.fullscreen_exit_rounded), findsNothing);
+
+    await _disposePlayer(tester);
+  });
+
+  testWidgets('竖屏视频：画面顶边贴安全区顶部', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 59, bottom: 34);
+    tester.view.viewPadding = const FakeViewPadding(top: 59, bottom: 34);
+    addTearDown(tester.view.reset);
+    final store = _FakeSeriesStore(cachedFile: File('/tmp/episode.mp4'));
+    final factory = _FakeFactory(size: const Size(720, 1280));
+    await _pumpPlayer(tester, store: store, factory: factory);
+
+    final videoRect = tester.getRect(find.byType(VideoPlayer));
+    expect(videoRect.top, 59);
+    expect(videoRect.width, 390);
+    expect(videoRect.height, closeTo(390 * 1280 / 720, 0.01));
+    expect(videoRect.center.dx, 390 / 2);
+    expect(find.text('全屏观看'), findsNothing);
 
     await _disposePlayer(tester);
   });
