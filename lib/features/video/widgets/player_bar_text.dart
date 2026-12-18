@@ -4,10 +4,17 @@ import '../../../app/theme/app_theme.dart';
 
 /// 播放页底栏文字的统一样式：以左侧「第 N 集 / 详情 / 评论」为准。
 ///
-/// 字号、字重和颜色只在这里写一份，倍速、时间、全屏系统状态等都复用，
-/// 不再各自手写 12pt/14pt 或不同字重。
+/// 字号、字重、颜色和继承策略只在这里写一份，倍速、时间、清晰度、全屏系统状态
+/// 等都复用，不再各自手写 12pt/14pt 或不同字重。
+///
+/// 显式 `inherit: false`：底栏里可点项外面是 `TextButton`（用自己的 Material
+/// 样式替换了 `DefaultTextStyle`），只读项（清晰度 / 时间 / 全屏系统状态）是
+/// 普通 `Text`（会继承主题 `bodyMedium` 的行高、字距、字体族）。不隔断继承的话，
+/// 同一份样式在两种宿主里会解析出不同的行高/字距/字体族——点击与否不该改变
+/// 字体样式，所以这里把样式钉成完整、自包含的一份。
 TextStyle playerBarTextStyle(BuildContext context, {bool muted = false}) {
   return TextStyle(
+    inherit: false,
     fontSize: 13,
     fontWeight: context.appWeight(FontWeight.w500),
     color: muted ? Colors.white70 : Colors.white,

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
@@ -433,6 +434,113 @@ void main() {
       _chromeOpacity(tester, find.byKey(const ValueKey('video-top-controls'))),
       0,
     );
+
+    await _disposePlayer(tester);
+  });
+
+  testWidgets('底栏文字共用同一份完整字体样式（可点 / 只读 / 全屏系统状态）', (tester) async {
+    // 测试环境的 Ahem 字体每个字符都是 13pt 方块，390 宽会把「相关 + 720P +
+    // 倍速」这组撑到溢出；用大屏只验证字体定义一致，不夹带窄屏布局问题。
+    tester.view.physicalSize = const Size(430, 932);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final store = _FakeSeriesStore(
+      cachedFile: File('/tmp/episode.mp4'),
+      manifest: OfflineSeries(
+        seriesId: 's1',
+        title: '测试短剧',
+        episodes: [
+          OfflineEpisode(
+            id: 'e1',
+            title: '第 1 集',
+            index: 0,
+            variantName: '720P',
+          ),
+          OfflineEpisode(
+            id: 'e2',
+            title: '第 2 集',
+            index: 1,
+            variantName: '720P',
+          ),
+        ],
+        qualityMaxHeight: 720,
+      ),
+    );
+    final factory = _FakeFactory();
+    await _pumpPlayer(tester, store: store, factory: factory, api: _FakeApi());
+    await tester.pump(const Duration(milliseconds: 100));
+
+    TextStyle rendered(Finder finder) =>
+        tester.renderObject<RenderParagraph>(finder).text.style!;
+    void expectSameType(
+      TextStyle base,
+      TextStyle other, {
+      required String reason,
+      Color? color,
+    }) {
+      expect(other.fontSize, base.fontSize, reason: reason);
+      expect(other.fontWeight, base.fontWeight, reason: reason);
+      expect(other.fontFamily, base.fontFamily, reason: reason);
+      expect(other.height, base.height, reason: reason);
+      expect(other.letterSpacing, base.letterSpacing, reason: reason);
+      expect(other.inherit, base.inherit, reason: '$reason（inherit 要一致）');
+      if (color != null) {
+        expect(other.color, color, reason: '$reason（颜色）');
+      }
+    }
+
+    // 竖屏：可点按钮是基准；只读清晰度/时间只差 muted 颜色，不能再继承主题行高/字距。
+    final portraitBase = rendered(find.text('详情'));
+    expect(portraitBase.fontSize, 13);
+    expect(portraitBase.fontWeight, FontWeight.w500);
+    expect(
+      portraitBase.inherit,
+      isFalse,
+      reason: '底栏样式必须自包含，不能按 TextButton / 普通 Text 宿主继续继承主题',
+    );
+    for (final label in ['第 1 集', '评论', '相关', '1.0x']) {
+      expectSameType(
+        portraitBase,
+        rendered(find.text(label)),
+        reason: '$label 应与详情同款',
+      );
+    }
+    expectSameType(
+      portraitBase,
+      rendered(find.byKey(const ValueKey('video-playback-time'))),
+      reason: '时间应与可点项同字体',
+      color: Colors.white70,
+    );
+    expectSameType(
+      portraitBase,
+      rendered(find.text('720P')),
+      reason: '只读清晰度应与可点项同字体',
+      color: Colors.white70,
+    );
+
+    // 全屏：系统状态与时间也复用同一份样式（窄屏由外层 FittedBox 缩放，不改字体定义）。
+    await tester.tap(find.text('全屏观看'));
+    await tester.pumpAndSettle();
+    final fullscreenBase = rendered(find.text('详情'));
+    for (final label in ['第 1 集', '评论', '相关', '1.0x']) {
+      expectSameType(
+        fullscreenBase,
+        rendered(find.text(label)),
+        reason: '全屏 $label 应与详情同款',
+      );
+    }
+    expectSameType(
+      fullscreenBase,
+      rendered(find.text('86%')),
+      reason: '全屏系统状态应与底栏同款',
+    );
+    expectSameType(
+      fullscreenBase,
+      rendered(find.byKey(const ValueKey('video-playback-time'))),
+      reason: '全屏时间应与底栏同款',
+      color: Colors.white70,
+    );
+    expectSameType(fullscreenBase, portraitBase, reason: '全屏与竖屏的底栏字体定义应一致');
 
     await _disposePlayer(tester);
   });
