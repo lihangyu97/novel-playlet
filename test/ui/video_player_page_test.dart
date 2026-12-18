@@ -302,7 +302,7 @@ void main() {
     await _disposePlayer(tester);
   });
 
-  testWidgets('时间在进度条上方靠右（mm:ss/mm:ss），淡化且字体统一；清晰度只读', (tester) async {
+  testWidgets('时间在进度条下方靠右（mm:ss/mm:ss），淡化且字体统一；清晰度只读', (tester) async {
     final store = _FakeSeriesStore(
       cachedFile: File('/tmp/episode.mp4'),
       manifest: OfflineSeries(
@@ -329,7 +329,7 @@ void main() {
     await _pumpPlayer(tester, store: store, factory: factory, api: _FakeApi());
     await tester.pump(const Duration(milliseconds: 100));
 
-    // 当前时间 / 总时长合并成一个 mm:ss/mm:ss，放在进度条上方靠右
+    // 当前时间 / 总时长合并成一个 mm:ss/mm:ss，放在进度条下方靠右
     // （假 controller 固定 120s）。
     final time = find.byKey(const ValueKey('video-playback-time'));
     final playPauseIcon = find.byWidgetPredicate(
@@ -344,9 +344,9 @@ void main() {
     final sliderRect = tester.getRect(find.byType(Slider));
     expect(timeRect.right, closeTo(800 - 12, 0.01));
     expect(
-      timeRect.bottom,
-      closeTo(sliderRect.center.dy - 8, 0.01),
-      reason: '时间在进度条上方，间距 8pt',
+      timeRect.top,
+      closeTo(sliderRect.center.dy + 8, 0.01),
+      reason: '时间以轨道为轴镜像到下方，间距 8pt',
     );
     expect(
       timeRect.center.dy,
@@ -383,6 +383,11 @@ void main() {
     expect(videoRect.top, 62);
     expect(tester.getRect(slider).center.dy, closeTo(videoRect.bottom, 0.01));
     expect(
+      tester.getRect(find.byKey(const ValueKey('video-playback-time'))).top,
+      closeTo(videoRect.bottom + 8, 0.01),
+      reason: '时间在轨道下方 8pt，和旧版上方位置镜像',
+    );
+    expect(
       tester
           .getRect(find.byKey(const ValueKey('video-bottom-controls')))
           .bottom,
@@ -391,9 +396,15 @@ void main() {
     );
 
     final sliderTheme = SliderTheme.of(tester.element(slider));
+    final primary = Theme.of(tester.element(slider)).colorScheme.primary;
+    expect(sliderTheme.trackHeight, 1.5, reason: '轨道压细');
+    expect(sliderTheme.activeTrackColor, primary.withValues(alpha: 0.5));
+    expect(sliderTheme.thumbColor, primary.withValues(alpha: 0.72));
     expect(sliderTheme.inactiveTrackColor, Colors.transparent);
-    expect(sliderTheme.thumbColor, sliderTheme.activeTrackColor);
     expect(sliderTheme.overlayColor, Colors.transparent);
+    final thumb = sliderTheme.thumbShape! as RoundSliderThumbShape;
+    expect(thumb.enabledThumbRadius, 4.5, reason: '圆点收小');
+    expect(thumb.elevation, 0, reason: '去掉投影，进一步淡化');
 
     await _disposePlayer(tester);
   });

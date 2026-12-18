@@ -208,8 +208,18 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
   /// 进度条的可触摸高度。轨道位于这个盒子的垂直中心，竖屏下和画面底边重合。
   static const double _progressTouchHeight = 48;
 
-  /// 竖屏时间文字与进度条轨道之间的间距。
+  /// 时间文字与进度条轨道之间的间距（以轨道为轴镜像到下方）。
   static const double _progressTimeGap = 8;
+
+  /// 进度条的淡化参数：轨道 50% / 圆点 72% 主题色，只留一层很轻的进度感。
+  ///
+  /// 进度条贴在视频底边，满饱和的主色 + 大圆点在亮画面上太抢眼，压一档透明度和
+  /// 尺寸、去掉圆点投影，既看得清又不盖内容。
+  static const double _progressTrackAlpha = 0.5;
+  static const double _progressThumbAlpha = 0.72;
+  static const double _progressDisabledAlpha = 0.22;
+  static const double _progressTrackHeight = 1.5;
+  static const double _progressThumbRadius = 4.5;
 
   /// 竖屏底部操作行的固定下边距：与竖屏视频黑区居中时得到的落点一致，
   /// 横屏视频在竖屏播放时也复用同一位置，不再随画面高度浮动。
@@ -2173,7 +2183,7 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
     );
   }
 
-  /// 进度条区域：时间文字在轨道上方靠右，轨道中心是区域垂直中心。
+  /// 进度条区域：时间文字在轨道下方靠右，轨道中心是区域垂直中心。
   Widget _buildProgressArea(
     BuildContext context,
     VideoPlayerValue value,
@@ -2189,7 +2199,8 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
           Positioned.fill(child: _buildProgressSlider(context, value, shown)),
           Positioned(
             right: timeRightInset,
-            bottom: _progressTouchHeight / 2 + _progressTimeGap,
+            // 以轨道中心为轴，和原本「轨道上方 8pt」的位置镜像到下方 8pt。
+            top: _progressTouchHeight / 2 + _progressTimeGap,
             child: IgnorePointer(
               child: Text(
                 '${_formatDuration(shown)}/${_formatDuration(value.duration)}',
@@ -2217,15 +2228,23 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
     final scheme = Theme.of(context).colorScheme;
     return SliderTheme(
       data: SliderTheme.of(context).copyWith(
-        trackHeight: 2,
-        activeTrackColor: scheme.primary,
+        trackHeight: _progressTrackHeight,
+        activeTrackColor: scheme.primary.withValues(alpha: _progressTrackAlpha),
         inactiveTrackColor: Colors.transparent,
-        disabledActiveTrackColor: scheme.primary.withValues(alpha: 0.38),
+        disabledActiveTrackColor: scheme.primary.withValues(
+          alpha: _progressDisabledAlpha,
+        ),
         disabledInactiveTrackColor: Colors.transparent,
-        thumbColor: scheme.primary,
-        disabledThumbColor: scheme.primary.withValues(alpha: 0.38),
+        thumbColor: scheme.primary.withValues(alpha: _progressThumbAlpha),
+        disabledThumbColor: scheme.primary.withValues(
+          alpha: _progressDisabledAlpha,
+        ),
         overlayColor: Colors.transparent,
-        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+        thumbShape: const RoundSliderThumbShape(
+          enabledThumbRadius: _progressThumbRadius,
+          elevation: 0,
+          pressedElevation: 0,
+        ),
         overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
       ),
       child: Slider(
@@ -2248,7 +2267,7 @@ class _VideoPlayerPageState extends ConsumerState<VideoPlayerPage>
   }
 
   /// 底部操作行。左侧文字样式是底栏基准（见 [playerBarTextStyle]）；
-  /// 倍速与相关仍贴右端。时间文字已移到进度条区域上方。
+  /// 倍速与相关仍贴右端。时间文字已移到进度条区域下方。
   Widget _buildActionRow({
     required VideoPlayerValue value,
     required double speed,
